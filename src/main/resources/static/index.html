@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <title>AI Assistant</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh; display: flex; justify-content: center; align-items: center;
+        }
+        .chat-container {
+            width: 90%; max-width: 800px; height: 90vh;
+            background: white; border-radius: 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+        .chat-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white; padding: 20px; text-align: center;
+            font-size: 24px; font-weight: 600;
+        }
+        .chat-messages {
+            flex: 1; padding: 20px; overflow-y: auto;
+            background: #f8f9ff;
+        }
+        .message {
+            margin-bottom: 16px; display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+        .message.user { justify-content: flex-end; }
+        .message.assistant { justify-content: flex-start; }
+        .message-content {
+            max-width: 70%; padding: 12px 16px; border-radius: 18px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .user .message-content {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white; border-bottom-right-radius: 4px;
+        }
+        .assistant .message-content {
+            background: white; color: #333;
+            border: 1px solid #e1e5e9; border-bottom-left-radius: 4px;
+        }
+        .input-area {
+            padding: 20px; background: white; border-top: 1px solid #e1e5e9;
+        }
+        .input-group {
+            display: flex; gap: 12px;
+        }
+        input[type="text"] {
+            flex: 1; padding: 12px 20px; border: 2px solid #e1e5e9;
+            border-radius: 25px; font-size: 16px; outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus { border-color: #667eea; }
+        button {
+            padding: 12px 24px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white; border: none; border-radius: 25px; font-size: 16px;
+            cursor: pointer; transition: transform 0.2s;
+        }
+        button:hover { transform: translateY(-1px); }
+        button:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .loading { opacity: 0.6; }
+        .examples {
+            display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;
+        }
+        .example-btn {
+            padding: 6px 12px; background: #e1e5e9; color: #666;
+            border: none; border-radius: 15px; font-size: 14px; cursor: pointer;
+            transition: all 0.2s;
+        }
+        .example-btn:hover { background: #667eea; color: white; }
+    </style>
+</head>
+<body>
+<div class="chat-container">
+    <div class="chat-header">
+        🤖 AI Assistant
+        <div style="font-size: 14px; opacity: 0.9; margin-top: 4px;">
+            Notes + Tasks + Natural Language
+        </div>
+    </div>
+    <div class="chat-messages" id="messages">
+        <div class="message assistant">
+            <div class="message-content">
+                Hi! I can help with notes and tasks:<br>
+                <strong>Try:</strong> "add note: grocery list"<br>
+                "add task: buy milk tomorrow"<br>
+                "show overdue tasks" or "list open tasks"
+            </div>
+        </div>
+    </div>
+    <div class="input-area">
+        <div class="input-group">
+            <input type="text" id="messageInput" placeholder="Type your message..." autocomplete="off">
+            <button id="sendBtn" disabled>Send</button>
+        </div>
+        <div class="examples">
+            <button class="example-btn" onclick="sendExample('add note: test shopping list')">Add note</button>
+            <button class="example-btn" onclick="sendExample('add task: pay bills tomorrow')">Add task</button>
+            <button class="example-btn" onclick="sendExample('list open tasks')">List tasks</button>
+            <button class="example-btn" onclick="sendExample('show notes about test')">Find notes</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let authHeader = null;
+
+    function setupAuth() {
+        const username = prompt("API username (dev only, e.g. admin):", "admin");
+        const password = prompt("API password (dev only):", "");
+        if (!username || !password) {
+            alert("Auth required to use the assistant API. Reload the page to try again.");
+            return;
+        }
+        const token = btoa(username + ":" + password);
+        authHeader = "Basic " + token;
+    }
+
+    window.addEventListener('load', () => {
+        setupAuth();
+    });
+
+    const messagesEl = document.getElementById('messages');
+    const inputEl = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+
+    inputEl.addEventListener('input', () => {
+        sendBtn.disabled = inputEl.value.trim() === '';
+    });
+
+    inputEl.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter' && !sendBtn.disabled) sendMessage();
+    });
+
+    sendBtn.addEventListener('click', sendMessage);
+
+    async function sendMessage() {
+        const message = inputEl.value.trim();
+        if (!message) return;
+        if (!authHeader) {
+            addMessage('❌ No auth configured. Reload the page to enter credentials.', 'assistant');
+            return;
+        }
+
+        addMessage(message, 'user');
+        inputEl.value = '';
+        sendBtn.disabled = true;
+        inputEl.disabled = true;
+
+        try {
+            const response = await fetch('http://localhost:8080/api/assistant/query', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': authHeader
+                },
+                body: JSON.stringify({ message })
+            });
+
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 403) {
+                    addMessage('❌ Unauthorized. Check username/password and reload the page.', 'assistant');
+                } else {
+                    const text = await response.text();
+                    addMessage('❌ API error: ' + response.status + ' ' + text, 'assistant');
+                }
+            } else {
+                const data = await response.json();
+                addMessage(data.response, 'assistant', data.data);
+            }
+        } catch (error) {
+            addMessage('❌ Connection failed. Is the backend running on localhost:8080?', 'assistant');
+        } finally {
+            sendBtn.disabled = false;
+            inputEl.disabled = false;
+            inputEl.focus();
+        }
+    }
+
+    function addMessage(text, sender, data = null) {
+        const messageEl = document.createElement('div');
+        messageEl.className = `message ${sender}`;
+
+        let content = text;
+        if (data && sender === 'assistant') {
+            try {
+                const parsedData = typeof data === 'string' ? JSON.parse(data) : data;
+                if (Array.isArray(parsedData) && parsedData.length > 0) {
+                    content += '\n\n<details><summary>📋 Details</summary>';
+                    content += '<pre>' + JSON.stringify(parsedData, null, 2) + '</pre></details>';
+                }
+            } catch (e) {}
+        }
+
+        messageEl.innerHTML = `<div class="message-content">${content}</div>`;
+        messagesEl.appendChild(messageEl);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function sendExample(example) {
+        inputEl.value = example;
+        sendBtn.disabled = false;
+        inputEl.focus();
+        sendMessage();
+    }
+</script>
+</body>
+</html>
